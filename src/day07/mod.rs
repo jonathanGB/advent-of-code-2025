@@ -50,12 +50,11 @@ impl<'a> BeamManifold<'a> {
 
     // Finds the start beam (marked with `S`) on the first line, and returns its position.
     fn init_beam(lines: &mut Lines<'_>) -> Beam {
-        let (init_beam_pos, _) = lines
+        let init_beam_pos = lines
             .next()
             .unwrap()
             .bytes()
-            .enumerate()
-            .find(|(_, entry)| *entry == b'S')
+            .position(|entry| entry == b'S')
             .unwrap();
 
         Beam::new(init_beam_pos, 1)
