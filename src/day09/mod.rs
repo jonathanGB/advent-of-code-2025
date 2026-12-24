@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BinaryHeap},
+    collections::BinaryHeap,
     ops::{Add, RangeInclusive, Sub},
     unreachable,
 };
@@ -213,18 +213,21 @@ impl Figure {
     }
 
     fn get_figure_lines(self) -> FigureLines {
-        let mut horizontal_lines = BTreeMap::new();
-        let mut vertical_lines = BTreeMap::new();
+        let mut horizontal_lines = Vec::new();
+        let mut vertical_lines = Vec::new();
 
         for surrounding_segment in self.segments {
             if surrounding_segment.is_horizontal() {
-                horizontal_lines.insert(surrounding_segment.from.row, surrounding_segment.cols());
+                horizontal_lines.push((surrounding_segment.from.row, surrounding_segment.cols()));
             } else if surrounding_segment.is_vertical() {
-                vertical_lines.insert(surrounding_segment.from.col, surrounding_segment.rows());
+                vertical_lines.push((surrounding_segment.from.col, surrounding_segment.rows()));
             } else {
                 unreachable!("Segment must either be horizontal or vertical!")
             }
         }
+
+        horizontal_lines.sort_unstable_by_key(|(row, _)| *row);
+        vertical_lines.sort_unstable_by_key(|(col, _)| *col);
 
         FigureLines {
             horizontal_lines,
@@ -234,24 +237,44 @@ impl Figure {
 }
 
 struct FigureLines {
-    horizontal_lines: BTreeMap<Row, RangeInclusive<Col>>,
-    vertical_lines: BTreeMap<Col, RangeInclusive<Row>>,
+    /// Horizontal and vertical lines are sorted by the first field (row and col respectively).
+    horizontal_lines: Vec<(Row, RangeInclusive<Col>)>,
+    vertical_lines: Vec<(Col, RangeInclusive<Row>)>,
 }
 
 impl FigureLines {
+    /// Returns true if any of the `segments` collide with any line in the figure. Specifically,
+    /// we check for collisions in `horizontal_lines` when checking for a vertical segment, and
+    /// `vertical_lines` for an horizontal segment.
     fn has_collision_with_any_segment(&self, segments: &[Segment]) -> bool {
         for segment in segments {
             if segment.is_horizontal() {
-                for (_, rows_of_vertical_line) in self.vertical_lines.range(segment.cols()) {
-                    if rows_of_vertical_line.contains(&segment.from.row) {
-                        return true;
-                    }
+                let segment_cols = segment.cols();
+                let vertical_lines_of_interest_start = self
+                    .vertical_lines
+                    .partition_point(|(col, _)| col < segment_cols.start());
+                if self.vertical_lines[vertical_lines_of_interest_start..]
+                    .iter()
+                    .take_while(|(col, _)| col <= segment_cols.end())
+                    .any(|(_, rows_of_vertical_line)| {
+                        rows_of_vertical_line.contains(&segment.from.row)
+                    })
+                {
+                    return true;
                 }
             } else if segment.is_vertical() {
-                for (_, cols_of_horizontal_line) in self.horizontal_lines.range(segment.rows()) {
-                    if cols_of_horizontal_line.contains(&segment.from.col) {
-                        return true;
-                    }
+                let segment_rows = segment.rows();
+                let horizontal_lines_of_interest_start = self
+                    .horizontal_lines
+                    .partition_point(|(row, _)| row < segment_rows.start());
+                if self.horizontal_lines[horizontal_lines_of_interest_start..]
+                    .iter()
+                    .take_while(|(row, _)| row <= segment_rows.end())
+                    .any(|(_, cols_of_horizontal_line)| {
+                        cols_of_horizontal_line.contains(&segment.from.col)
+                    })
+                {
+                    return true;
                 }
             } else {
                 unreachable!("A segment must either be horizontal or vertical!");
