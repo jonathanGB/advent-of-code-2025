@@ -1,5 +1,5 @@
 use std::{
-    collections::BinaryHeap,
+    cmp::Reverse,
     ops::{Add, RangeInclusive, Sub},
     unreachable,
 };
@@ -107,19 +107,20 @@ struct Figure {
 
 impl Figure {
     fn new(tile_positions: &[Position2D]) -> Self {
-        let mut segments = Vec::new();
         // Iterates through all two-adjacent points, including the last tile wrapping back to the first tile.
-        for (pos1, pos2) in tile_positions.iter().zip(
-            tile_positions
-                .iter()
-                .skip(1)
-                .chain(tile_positions[..1].iter()),
-        ) {
-            segments.push(Segment {
+        let segments = tile_positions
+            .iter()
+            .zip(
+                tile_positions
+                    .iter()
+                    .skip(1)
+                    .chain(tile_positions[..1].iter()),
+            )
+            .map(|(pos1, pos2)| Segment {
                 from: *pos1,
                 to: *pos2,
-            });
-        }
+            })
+            .collect();
 
         Self { segments }
     }
@@ -243,59 +244,49 @@ struct FigureLines {
 }
 
 impl FigureLines {
-    /// Returns true if any of the `segments` collide with any line in the figure. Specifically,
-    /// we check for collisions in `horizontal_lines` when checking for a vertical segment, and
-    /// `vertical_lines` for an horizontal segment.
-    fn has_collision_with_any_segment(&self, segments: &[Segment]) -> bool {
-        for segment in segments {
-            if segment.is_horizontal() {
-                let segment_cols = segment.cols();
-                let vertical_lines_of_interest_start = self
-                    .vertical_lines
-                    .partition_point(|(col, _)| col < segment_cols.start());
-                if self.vertical_lines[vertical_lines_of_interest_start..]
-                    .iter()
-                    .take_while(|(col, _)| col <= segment_cols.end())
-                    .any(|(_, rows_of_vertical_line)| {
-                        rows_of_vertical_line.contains(&segment.from.row)
-                    })
-                {
-                    return true;
-                }
-            } else if segment.is_vertical() {
-                let segment_rows = segment.rows();
-                let horizontal_lines_of_interest_start = self
-                    .horizontal_lines
-                    .partition_point(|(row, _)| row < segment_rows.start());
-                if self.horizontal_lines[horizontal_lines_of_interest_start..]
-                    .iter()
-                    .take_while(|(row, _)| row <= segment_rows.end())
-                    .any(|(_, cols_of_horizontal_line)| {
-                        cols_of_horizontal_line.contains(&segment.from.col)
-                    })
-                {
-                    return true;
-                }
-            } else {
-                unreachable!("A segment must either be horizontal or vertical!");
-            }
-        }
+    fn has_collision_with_rectangle(
+        &self,
+        min_row: Row,
+        max_row: Row,
+        min_col: Col,
+        max_col: Col,
+    ) -> bool {
+        self.has_collision_with_horizontal_segment(min_row, min_col, max_col)
+            || self.has_collision_with_horizontal_segment(max_row, min_col, max_col)
+            || self.has_collision_with_vertical_segment(min_col, min_row, max_row)
+            || self.has_collision_with_vertical_segment(max_col, min_row, max_row)
+    }
 
-        false
+    fn has_collision_with_horizontal_segment(&self, row: Row, min_col: Col, max_col: Col) -> bool {
+        let vertical_lines_of_interest_start = self
+            .vertical_lines
+            .partition_point(|(col, _)| *col < min_col);
+        self.vertical_lines[vertical_lines_of_interest_start..]
+            .iter()
+            .take_while(|(col, _)| *col <= max_col)
+            .any(|(_, rows_of_vertical_line)| rows_of_vertical_line.contains(&row))
+    }
+
+    fn has_collision_with_vertical_segment(&self, col: Col, min_row: Row, max_row: Row) -> bool {
+        let horizontal_lines_of_interest_start = self
+            .horizontal_lines
+            .partition_point(|(row, _)| *row < min_row);
+        self.horizontal_lines[horizontal_lines_of_interest_start..]
+            .iter()
+            .take_while(|(row, _)| *row <= max_row)
+            .any(|(_, cols_of_horizontal_line)| cols_of_horizontal_line.contains(&col))
     }
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct RectangleCandidate {
-    /// The area is the first field so that it is sorted first.
     area: usize,
     // These two tiles are indices into `tile_positions`.
     first_tile_index: usize,
     second_tile_index: usize,
 }
 struct RectangleGenerator<'a> {
-    // Candidates are stored in a max-heap, so candidates with a max area are popped first.
-    candidates: BinaryHeap<RectangleCandidate>,
+    // Candidates are sorted such that candidates with a max area are visited first.
+    candidates: Vec<RectangleCandidate>,
     tile_positions: &'a [Position2D],
 }
 
@@ -316,54 +307,30 @@ impl<'a> RectangleGenerator<'a> {
             }
         }
 
+        candidates.sort_unstable_by_key(|candidate| Reverse(candidate.area));
+
         Self {
-            candidates: BinaryHeap::from(candidates),
+            candidates,
             tile_positions,
         }
     }
 
-    fn find_max_rectangle_area(mut self, surrounding_figure_lines: &FigureLines) -> usize {
-        while let Some(RectangleCandidate {
+    fn find_max_rectangle_area(self, surrounding_figure_lines: &FigureLines) -> usize {
+        for RectangleCandidate {
             area,
             first_tile_index,
             second_tile_index,
-        }) = self.candidates.pop()
+        } in self.candidates
         {
             let first_tile = self.tile_positions[first_tile_index];
             let second_tile = self.tile_positions[second_tile_index];
 
-            let rectangle_segments = [
-                Segment {
-                    from: first_tile,
-                    to: Position2D {
-                        col: second_tile.col,
-                        row: first_tile.row,
-                    },
-                },
-                Segment {
-                    from: second_tile,
-                    to: Position2D {
-                        col: first_tile.col,
-                        row: second_tile.row,
-                    },
-                },
-                Segment {
-                    from: first_tile,
-                    to: Position2D {
-                        col: first_tile.col,
-                        row: second_tile.row,
-                    },
-                },
-                Segment {
-                    from: second_tile,
-                    to: Position2D {
-                        col: second_tile.col,
-                        row: first_tile.row,
-                    },
-                },
-            ];
-
-            if surrounding_figure_lines.has_collision_with_any_segment(&rectangle_segments) {
+            if surrounding_figure_lines.has_collision_with_rectangle(
+                first_tile.row.min(second_tile.row),
+                first_tile.row.max(second_tile.row),
+                first_tile.col.min(second_tile.col),
+                first_tile.col.max(second_tile.col),
+            ) {
                 continue;
             }
 
@@ -399,10 +366,9 @@ impl Solver for SolverImpl {
         let surrounding_figure_lines =
             Figure::build_immediate_surrounding_figure(figure).get_figure_lines();
         let rectangle_generator = RectangleGenerator::new(&tile_positions);
-        println!(
-            "Max valid area is: {}",
-            rectangle_generator.find_max_rectangle_area(&surrounding_figure_lines)
-        );
+        let area = rectangle_generator.find_max_rectangle_area(&surrounding_figure_lines);
+
+        println!("Max valid area is: {area}");
     }
 }
 
