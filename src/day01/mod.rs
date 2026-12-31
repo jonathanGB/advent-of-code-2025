@@ -130,4 +130,4 @@ impl Solver for SolverImpl {
     }
 }
 
-generate_benchmark!(day1);
+generate_benchmark!(day01);

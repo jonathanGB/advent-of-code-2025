@@ -1,7 +1,6 @@
 use std::{println, unreachable};
 
 use crate::solver::Solver;
-use crate::utils::_display_map;
 
 #[derive(PartialEq)]
 enum Tile {
@@ -143,7 +142,6 @@ pub struct SolverImpl {}
 impl Solver for SolverImpl {
     fn solve_part1(file: &str) {
         let mut grid = Grid::new(file);
-        println!("{}", _display_map(&grid.map));
         println!(
             "There are {} accessible rolls.",
             grid.identify_accessible_rolls(false)
@@ -155,7 +153,6 @@ impl Solver for SolverImpl {
         let mut total_removed_rolls = 0;
 
         loop {
-            println!("{}", _display_map(&grid.map));
             let num_removed_rolls = grid.identify_accessible_rolls(true);
             total_removed_rolls += num_removed_rolls;
             println!("There are {} accessible rolls.", num_removed_rolls);

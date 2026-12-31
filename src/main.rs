@@ -18,7 +18,6 @@ mod day10;
 mod day11;
 mod day12;
 mod solver;
-mod trie;
 mod utils;
 
 use args::{Args, Day};

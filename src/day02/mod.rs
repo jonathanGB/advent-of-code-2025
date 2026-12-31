@@ -1,4 +1,4 @@
-use crate::{solver::Solver, utils::generate_benchmark};
+use crate::solver::Solver;
 use std::{ops::RangeInclusive, println, unreachable, vec};
 
 struct IdRange {
